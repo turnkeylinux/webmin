@@ -18,6 +18,13 @@ noperlpath=
 nouninstall=1
 nostart=1
 
+# Webmin's setup script repeats the port probe. In a build chroot the
+# builder's listener is unrelated to the Webmin service being installed.
+if command -v systemd-detect-virt >/dev/null 2>&1 && systemd-detect-virt --quiet --chroot; then
+    noportcheck=1
+    export noportcheck
+fi
+
 # Handle case where stunnel is being used
 target=/etc/systemd/system/multi-user.target.wants
 if find $target -name 'stunnel4@webmin.service' | grep . 2>&1 >/dev/null; then
