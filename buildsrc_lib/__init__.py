@@ -53,6 +53,7 @@ Depends:
  perl,
  ${misc:Depends},
 Pre-Depends: perl
+Provides: webmin-packaged-plugin-api
 Description: A web-based administration interface for Unix systems.
  Using Webmin you can configure Firewall, DNS, Samba, NFS, local/remote
  filesystems and more - all from your web browser. It supports
@@ -257,7 +258,7 @@ class Plugin(_Common):
         self._p(f"- generating control text for {self.type}: {self.name}")
         # fix plugin dependencies
         depends = self._fix_deps(self.name, self.info["depends"])
-        ctrl_depends = [f"webmin (>= {self.version})"]
+        ctrl_depends = [f"webmin (>= {self.version})", "webmin-packaged-plugin-api"]
         for depend in depends.split():
             if not depend or depend[0].isdigit():
                 continue

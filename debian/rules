@@ -14,6 +14,10 @@ override_dh_auto_install:
 
 override_dh_install:
 	dh_install
+	# Separate packages register their own modules and access grants.
+	cd webmin_core && printf 'allmods="%s"\n' \
+		"$$(printf '%s\n' */module.info | cut -d/ -f1 | paste -sd' ')" \
+		> ../debian/webmin/usr/share/webmin/setup-pre.sh
 	find debian/webmin/usr/share/webmin -name "*.pl" -exec \
 		sed -i '1s|^#!.*perl|#!/usr/bin/perl|' {} \;
 

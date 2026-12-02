@@ -1,58 +1,82 @@
-#!/bin/bash -e
+#!/bin/bash
+set -e
 #
-# simple script to build module/theme tarballs and generate maintainer scripts
-# intended to be run from the install target of the debian/rules file
+# Stage each plugin in its own Debian package and generate maintainer scripts.
 
 if [[ "$DH_VERBOSE" -ne 0 ]]; then
     set -x
 fi
 
-PROGNAME="${progname:-$(awk '/^Source/ {print $2}' debian/control)}"
-BUILDROOT="${buildroot:-"debian/$PROGNAME"}"
-TMP="${tmp:-debian/tmp}"
+PROGNAME=webmin
+BUILDROOT="debian/$PROGNAME"
 TIMESTAMP="2025-01-01 00:00:00Z"
 
 for plugin in modules/* themes/*; do
-
     plugin_name=$(basename "$plugin")
-    plugin_dir="$(dirname "${plugin/s}")-archives"
-    plugin_tar_file="$plugin_name.wb${plugin:0:1}.gz"
-    plugin_path="$BUILDROOT-$plugin_name/usr/share/$PROGNAME/$plugin_dir"
+    plugin_type=${plugin%%/*}
+    legacy_archive="/usr/share/webmin/${plugin_type%s}-archives/$plugin_name.wb${plugin_type:0:1}.gz"
+    plugin_path="$BUILDROOT-$plugin_name/usr/share/webmin/$plugin_name"
     mkdir -p "$plugin_path"
-    plugin_tar_path="$plugin_path/$plugin_tar_file"
-
-    tar --sort=name --mtime="$TIMESTAMP" --format=posix \
-        --owner=0 --group=0 --numeric-owner \
-        --pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime,delete=mtime \
-        -C "$(dirname "$plugin")" -cf "$plugin_tar_path" "$plugin_name"
+    cp -a "$plugin/." "$plugin_path/"
+    chmod -R o-w "$plugin_path"
+    find "$plugin_path" -type f \( -name '*.cgi' -o -name '*.pl' \) -print0 |
+        xargs -0r perl webmin_core/perlpath.pl /usr/bin/perl
+    find "$plugin_path" -exec touch --no-dereference -d "$TIMESTAMP" -- {} +
 
     maint_script="debian/$PROGNAME-$plugin_name"
+    for step in preinst postinst postrm; do
+        {
+            printf '#!/bin/sh\nset -e\nplugin=%s\narchive=%s\n' "$plugin_name" "$legacy_archive"
+            cat debian/plugin-migration.sh
+            case "$step" in
+                preinst)
+                    cat <<'SCRIPT'
 
-    cat > "$maint_script.postinst" <<EOF
-#!/bin/sh
-set -e
+if [ "$1" = upgrade ]; then
+    begin_plugin_upgrade
+fi
+SCRIPT
+                    ;;
+                postinst)
+                    cat <<'SCRIPT'
 
-export PERL5LIB=/usr/share/$PROGNAME
-cd /usr/share/$PROGNAME
-./install-module.pl $plugin_dir/$plugin_tar_file
-
-#DEBHELPER#
-EOF
-    if [[ -e "debian/postinst.d/$plugin_name" ]]; then
-        cat "debian/postinst.d/$plugin_name" >> "$maint_script.postinst"
+if [ "$1" = configure ]; then
+    finish_plugin_upgrade
+    cd /usr/share/webmin
+    export PERL5LIB=/usr/share/webmin
+    if [ -n "${2:-}" ]; then
+        ./register-packaged-plugin.pl --preserve-grants "$plugin"
+    else
+        ./register-packaged-plugin.pl "$plugin"
     fi
-    cat > "$maint_script.postrm" <<EOF
-#!/bin/sh
-set -e
+    if [ -d "$state" ]; then
+        rm -rf -- "$state"
+    fi
+fi
+SCRIPT
+                    ;;
+                postrm)
+                    cat <<'SCRIPT'
 
-rm -rf /usr/share/$PROGNAME/$plugin_name
-
-#DEBHELPER#
-EOF
-    for post_script in "$maint_script.postinst" "$maint_script.postrm"; do
-        sed -i "s|^-e #!/bin/sh|#!/bin/sh|" "$post_script"
-        touch -d "$TIMESTAMP" "$post_script"
+case "$1" in
+    abort-upgrade|abort-install) abort_plugin_upgrade ;;
+    remove|purge)
+        if [ "$(readlink -- "$live")" = "$state/new" ]; then
+            unlink -- "$live"
+        fi
+        if [ -d "$state" ]; then
+            rm -rf -- "$state"
+        fi
+        ;;
+esac
+SCRIPT
+                    ;;
+            esac
+            printf '\n#DEBHELPER#\n'
+        } > "$maint_script.$step"
+        if [[ "$step" == postinst && -e "debian/postinst.d/$plugin_name" ]]; then
+            cat "debian/postinst.d/$plugin_name" >> "$maint_script.$step"
+        fi
+        touch -d "$TIMESTAMP" "$maint_script.$step"
     done
 done
-
-exit 0

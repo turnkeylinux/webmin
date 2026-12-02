@@ -1,2 +1,3 @@
 webmin_core/*   usr/share/webmin/
 etc/*           etc/
+debian/register-packaged-plugin.pl usr/share/webmin/
