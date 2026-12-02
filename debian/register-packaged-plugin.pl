@@ -15,7 +15,7 @@ GetOptions(
     or die "Expected one installed plugin name\n";
 my ($plugin) = @ARGV;
 
-our ($root_directory, $config_directory, $module_config_directory, %gconfig, $no_acl_check);
+our ($root_directory, $config_directory, %gconfig, $no_acl_check);
 $0 = abs_path($0) or die "Could not resolve the Webmin registration script\n";
 $no_acl_check++;
 init_config();
@@ -53,7 +53,7 @@ system(
 ) == 0 or die "Could not configure Webmin plugin $plugin\n";
 
 if ($is_module && $new_config && supports_users()) {
-    my @mode = stat($module_config_directory);
+    my @mode = stat("$config_directory/webmin");
     if (@mode) {
         system('chown', '-R', "$mode[4]:$mode[5]", $config) == 0
             or die "Could not set ownership of $config\n";
