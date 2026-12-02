@@ -18,6 +18,12 @@ for plugin in modules/* themes/*; do
     plugin_path="$BUILDROOT-$plugin_name/usr/share/webmin/$plugin_name"
     mkdir -p "$plugin_path"
     cp -a "$plugin/." "$plugin_path/"
+    if [[ "$plugin_name" == authentic-theme ]]; then
+        for product in cloudmin webmin virtualmin; do
+            manifest="manifest-$product.json"
+            ln -sT "/etc/webmin/authentic-theme/$manifest" "$plugin_path/$manifest"
+        done
+    fi
     chmod -R o-w "$plugin_path"
     find "$plugin_path" -type f \( -name '*.cgi' -o -name '*.pl' \) -print0 |
         xargs -0r perl webmin_core/perlpath.pl /usr/bin/perl

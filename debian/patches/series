@@ -1,2 +1,3 @@
 fix-samba-winbind-options.diff
 fix-module-dependencies.diff
+protect-packaged-plugins.diff

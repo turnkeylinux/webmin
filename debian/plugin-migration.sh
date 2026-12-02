@@ -5,21 +5,21 @@ live=/usr/share/webmin/$plugin
 state=/usr/share/.webmin-$plugin-upgrade
 
 begin_plugin_upgrade() {
-    if [ ! -d "$state/new" ]; then
-        # If configure reached the move already, there is nothing to redirect.
-        [ ! -d "$state" ] || return 0
-        if ! dpkg-query -L "$DPKG_MAINTSCRIPT_PACKAGE" 2>/dev/null |
-            grep -Fxq -- "$archive"; then
-            return 0
-        fi
-        mkdir -m 0700 -- "$state"
-        mkdir -m 0755 -- "$state/new"
-        if [ -e "$live" ] || [ -L "$live" ]; then
+    if dpkg-query -L "$DPKG_MAINTSCRIPT_PACKAGE" 2>/dev/null |
+        grep -Fxq -- "$archive"; then
+        # Either mkdir may have completed before an interrupted unpack.
+        # The old package still owns the archive until dpkg replaces it.
+        mkdir -p -m 0700 -- "$state"
+        mkdir -p -m 0755 -- "$state/new"
+        if [ "$(readlink -- "$live")" != "$state/new" ] &&
+            { [ -e "$live" ] || [ -L "$live" ]; }; then
+            [ ! -e "$state/old" ]
+            [ ! -L "$state/old" ]
             mv -T -- "$live" "$state/old"
         fi
     fi
 
-    if [ "$(readlink -- "$live")" != "$state/new" ]; then
+    if [ -d "$state/new" ] && [ "$(readlink -- "$live")" != "$state/new" ]; then
         ln -sT -- "$state/new" "$live"
     fi
 }

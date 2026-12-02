@@ -1,0 +1,89 @@
+Description: Keep packaged modules and themes under APT management
+ Webmin archive installs and deletes must not remove files owned by dpkg.
+ Use the installed package owner for shared packages and preserve local
+ module installation and clone management.
+Forwarded: not-needed
+---
+--- a/webmin_core/webmin/webmin-lib.pl
++++ b/webmin_core/webmin/webmin-lib.pl
+@@ -360,6 +360,11 @@
+ 			}
+ 		}
+ 	foreach $m (keys %mods) {
++		my $package = &get_packaged_plugin_package("$install_root_directory/$m");
++		if ($package) {
++			unlink($file) if ($need_unlink);
++			return &text('plugin_managed_by_deb', "<tt>$package</tt>");
++			}
+ 		if (!$hasfile{$m,"module.info"} && !$hasfile{$m,"theme.info"}) {
+ 			unlink($file) if ($need_unlink);
+ 			return &text('install_einfo', "<tt>$m</tt>");
+@@ -596,6 +601,8 @@
+ my %minfo = &get_module_info($m);
+ %minfo = &get_theme_info($m) if (!%minfo);
+ return undef if (!%minfo);
++my $package = &get_packaged_plugin_package(&module_root_directory($m));
++&error(&text('plugin_managed_by_deb', "<tt>$package</tt>")) if ($package);
+ my ($mdesc, @aclrm);
+ @aclrm = ( $m ) if ($_[1]);
+ if ($minfo{'clone'}) {
+@@ -1896,6 +1903,27 @@
+ 	}
+ }
+ 
++# Determine ownership from dpkg so modules from the same package can
++# share an owner, and an exported module does not claim package ownership.
++my $packaged_plugins;
++sub get_packaged_plugin_package
++{
++my ($dir) = @_;
++return undef if ($dir !~ m!^/usr/share/webmin/[^/]+$! || -l $dir);
++if (!defined($packaged_plugins)) {
++	$packaged_plugins = {};
++	my $owners = &backquote_command(
++		"dpkg-query --search '/usr/share/webmin/*/module.info' ".
++		"'/usr/share/webmin/*/theme.info' 2>/dev/null");
++	foreach my $line (split(/\n/, $owners)) {
++		if ($line =~ m!^([a-z0-9][a-z0-9+.-]*(?::[a-z0-9-]+)?): (/usr/share/webmin/[^/]+)/(?:module|theme)\.info$!) {
++			$packaged_plugins->{$2} = $1;
++			}
++		}
++	}
++return $packaged_plugins->{$dir};
++}
++
+ =head2 get_module_install_type(dir)
+ 
+ Returns the installation method used for some module (such as 'rpm'), or undef
+@@ -1905,7 +1933,9 @@
+ sub get_module_install_type
+ {
+ my ($mod) = @_;
+-my $it = &module_root_directory($mod)."/install-type";
++my $dir = &module_root_directory($mod);
++return "deb" if (&get_packaged_plugin_package($dir));
++my $it = "$dir/install-type";
+ open(TYPE, "<".$it) || return undef;
+ my $type = <TYPE>;
+ chop($type);
+--- a/webmin_core/webmin/delete_mod.cgi
++++ b/webmin_core/webmin/delete_mod.cgi
+@@ -21,6 +21,8 @@
+ foreach $m (@mods) {
+ 	%minfo = &get_module_info($m);
+ 	%minfo = &get_theme_info($m) if (!%minfo);
++	my $package = &get_packaged_plugin_package(&module_root_directory($m));
++	&error(&text('plugin_managed_by_deb', "<tt>$package</tt>")) if ($package);
+ 	if (!$in{'nodeps'} && !-l &module_root_directory($m) && $depends{$m}) {
+ 		&error(&text('delete_edep', "<tt>$minfo{'desc'}</tt>",
+ 			     "<tt>$depends{$m}</tt>"));
+--- a/webmin_core/webmin/lang/en
++++ b/webmin_core/webmin/lang/en
+@@ -284,6 +284,7 @@
+ clone_desc=Clone of $1
+ 
+ delete_err=Failed to delete modules
++plugin_managed_by_deb=Manage the $1 package in Software Packages.
+ delete_edep=Module $1 cannot be deleted, as the module $2 depends on it
+ delete_desc1=$1 (Clone of $2)
+ delete_desc2=$1 in $2 ($3 kB)
